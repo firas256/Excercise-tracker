@@ -52,14 +52,19 @@ each copy uses the link that works for it.
 
 ## Deploy on Netlify
 
-`netlify.toml` (repository root) publishes this folder, with no build step.
+Live at **https://rep-coach-esp32.netlify.app**, auto-deployed from the `web-version` branch.
 
-1. In Netlify: **Add new project → Import an existing project → GitHub**, and allow
-   access to `firas256/Excercise-tracker`.
-2. **Branch to deploy:** the branch that contains this folder.
-3. Leave the build command empty. The publish directory (`web`) is read from `netlify.toml`.
-4. Click **Deploy**. Every push that changes `web/` redeploys automatically; app-only
-   commits are skipped.
+`web/netlify.toml` publishes this folder, with no build step. To set it up again on another
+Netlify project:
+
+1. In Netlify: **Add new project → Import an existing project → GitHub**, pick
+   `firas256/Excercise-tracker`.
+2. **Branch to deploy:** the branch with this folder.
+3. **Base directory:** `web`. This matters: without it, Netlify tries to build the Swift
+   package at the repository root and fails.
+4. Leave the build command empty, then click **Deploy**.
+
+Every push that changes `web/` redeploys automatically; app-only commits are skipped.
 
 ## Try it without the sensor
 

@@ -1,0 +1,13 @@
+# Netlify: the Rep Coach website is one static page in this folder – there is nothing to build.
+# Set the site's base directory to "web" (Netlify then reads this file). Netlify only rebuilds
+# when files in this folder change, so iPhone / Watch app commits don't trigger deploys.
+[build]
+  publish = "."
+  command = ""
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Cache-Control = "public, max-age=0, must-revalidate"
