@@ -176,6 +176,7 @@ const ICON = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
   chip: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5h3.5M2.5 14.5h3.5M18 9.5h3.5M18 14.5h3.5"/></svg>',
+  bt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>',
   wifi: '<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>',
   sparkle: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M10 2l1.8 5.2L17 9l-5.2 1.8L10 16l-1.8-5.2L3 9l5.2-1.8zM18 13l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
 };
@@ -369,7 +370,7 @@ function figure(key) {
 
 /* ------------------------------------------------------------------ app state + navigation */
 const S = {tab: 'today', stacks: {today: [], history: [], exercises: [], settings: []}, liveOpen: false, lock: null, sheet: null};
-const DEV = {d: null, ok: false, fails: 0, demo: null, prevN: 0, prevSt: 'idle', cue: null, restBase: null};
+const DEV = {d: null, ok: false, fails: 0, demo: null, ble: null, prevN: 0, prevSt: 'idle', cue: null, restBase: null};
 function route() { const st = S.stacks[S.tab]; return st[st.length - 1] || {v: S.tab}; }
 function go(r) { S.stacks[S.tab].push(r); render(); window.scrollTo(0, 0); }
 function render() {
@@ -390,7 +391,7 @@ const VIEWS = {
     const last = DB.workouts[0];
     return `<div class="page"><h1 class="ltitle">Rep Coach</h1>
 <div id="today-top">${todayTop()}</div>
-${DB.workouts.length === 0 ? `<div class="empty">${ICON.wifi}<h3>No workouts yet</h3><p class="cap" style="font-size:15px">Wear the sensor, join the <b>ExerciseAI</b> Wi-Fi and start moving. Sets are detected automatically and appear here.</p>
+${DB.workouts.length === 0 ? `<div class="empty">${ICON.wifi}<h3>No workouts yet</h3><p class="cap" style="font-size:15px">Wear the sensor, connect it (Bluetooth, or the <b>ExerciseAI</b> Wi-Fi) and start moving. Sets are detected automatically and appear here.</p>
 <button class="btn sec" data-a="demo-workout" style="width:auto;margin:12px auto 0">Load demo workout</button></div>` : `
 <div class="head">Last 7 days</div>
 <div class="grid2">${tile(week.length, 'Workouts', 'figure')}${tile(sets, 'Sets', 'stack')}${tile(reps, 'Reps', 'repeat')}${tile(avg == null ? '–' : avg, 'Avg form score', 'star')}</div>
@@ -472,8 +473,9 @@ ${heavy >= 0 ? `<div class="row kv"><span class="k">Heaviest</span><span class="
     const kv = (k, v) => `<div class="row kv"><span class="k">${esc(k)}</span><span class="num">${esc(v)}</span></div>`;
     return `<div class="page"><h1 class="ltitle">Settings</h1>
 <h2 class="sec" style="font-size:15px;color:var(--sec);font-weight:600;text-transform:uppercase">ESP32 sensor</h2><div class="list">
-<div class="row kv"><span class="k">Status</span><span class="pill" style="color:var(--label)"><span class="dot ${DEV.ok ? 'on' : ''}"></span>${DEV.demo ? 'Demo' : DEV.ok ? 'Connected' : 'Not connected'}</span></div>
-${kv('Address', HOSTED ? 'http://192.168.4.1 (ExerciseAI Wi-Fi)' : location.host)}
+<div class="row kv"><span class="k">Status</span><span class="pill" style="color:var(--label)"><span class="dot ${DEV.ok ? 'on' : ''}"></span>${linkText()}</span></div>
+${DEV.ble ? kv('Bluetooth device', DEV.ble.dev.name || 'ExerciseAI') : kv('Wi-Fi page', HOSTED ? 'http://192.168.4.1' : location.host)}
+${DEV.ble ? '<button class="row" style="color:var(--red-t)" data-a="ble-disconnect">Disconnect Bluetooth</button>' : HAS_BT ? '<button class="row link" data-a="ble-connect">Connect sensor over Bluetooth</button>' : ''}
 ${d ? kv('Model', d.model) + kv('Test accuracy', d.test_acc != null ? Math.round(d.test_acc * 1000) / 10 + ' %' : 'n/a') + kv('Sample rate', (d.rate_hz || 0) + ' Hz')
       + kv('Features · inference', `${d.feat_ms != null ? fix1(d.feat_ms) : '–'} ms · ${d.infer_ms != null ? fix1(d.infer_ms) : '–'} ms`)
       + kv('Free RAM', d.free_ram ? Math.round(d.free_ram / 1024) + ' KB' : '–') + kv('Set ends after', (d.rest_end_s || 5) + ' s of rest') : ''}
@@ -512,15 +514,24 @@ function todayTop() {
 <small>${done} ${done === 1 ? 'set' : 'sets'} done · ${wk && wk.st === 'set' ? wk.n + ' reps' : 'resting'}</small></div><b style="display:inline">Open</b></button>`;
   }
   return `${DEV.demo ? `<div class="demo"><span>Demo sensor – not connected to the ESP32.</span><button class="link" data-a="toggle-demo">Stop</button></div>` : ''}
-<button class="btn pri" data-a="start-workout">${ICON.figure.replace('class="ic"', '')}Start workout</button>
-${DEV.ok ? '<p class="foot">Sensor connected. Start moving – each set is detected automatically and counted on the ESP32.</p>' : HOSTED && !DEV.demo ?
-'<p class="foot">This copy isn’t served by the sensor, so it can’t reach it. For live tracking, join the <b>ExerciseAI</b> Wi-Fi and open <b>http://192.168.4.1</b>.</p><button class="btn sec" style="margin-top:10px" data-a="toggle-demo">Try the live demo</button>' :
-'<p class="foot">Join the <b>ExerciseAI</b> Wi-Fi and open http://192.168.4.1. <button class="link" data-a="toggle-demo">Try the demo</button></p>'}`;
+${DEV.ok || DEV.demo ? `<button class="btn pri" data-a="start-workout">${ICON.figure.replace('class="ic"', '')}Start workout</button>
+<p class="foot">${DEV.demo ? 'Demo running.' : `Sensor connected over ${DEV.d && DEV.d.link || 'Wi-Fi'}.`} Start moving – each set is detected automatically and counted on the ESP32.</p>` :
+DEV.ble ? `<button class="btn pri" data-a="ble-connect">${ICON.bt}Reconnecting… tap to pick the sensor again</button>` :
+HAS_BT ? `<button class="btn pri" data-a="ble-connect">${ICON.bt}Connect sensor</button>
+<p class="foot">Turn on Bluetooth, then pick <b>ExerciseAI</b>. Live reps, exercise guesses and sets appear here as you move.</p>
+<button class="btn sec" style="margin-top:10px" data-a="toggle-demo">Try the live demo</button>` :
+HOSTED ? `<p class="foot" style="font-size:15px">This browser can’t use Bluetooth (Safari on iPhone and Firefox can’t). Use <b>Chrome</b> on Android or a computer, or the <b>Bluefy</b> app on iPhone – or join the <b>ExerciseAI</b> Wi-Fi and open <b>http://192.168.4.1</b>.</p><button class="btn sec" style="margin-top:10px" data-a="toggle-demo">Try the live demo</button>` :
+`<button class="btn pri" data-a="start-workout">${ICON.figure.replace('class="ic"', '')}Start workout</button><p class="foot">Waiting for the ESP32… <button class="link" data-a="toggle-demo">Try the demo</button></p>`}`;
+}
+function linkText() {
+  if (DEV.demo) return 'Demo';
+  if (DEV.ble) return DEV.ble.connected ? 'Connected · Bluetooth' : 'Reconnecting…';
+  return DEV.ok ? 'Connected · Wi-Fi' : 'Not connected';
 }
 function deviceCard() {
   const d = DEV.d;
   return `<div class="card row" style="margin-top:12px;align-items:flex-start;padding:14px">${ICON.chip}<div class="grow">
-<div class="t">${DEV.ok ? (DEV.demo ? 'Demo sensor' : 'ESP32 connected') : 'ESP32 not connected'}</div>
+<div class="t">${DEV.demo ? 'Demo sensor' : DEV.ok ? 'ESP32 · ' + linkText() : 'ESP32 not connected'}</div>
 <div class="cap" style="white-space:normal">${d && DEV.ok ? `Model ${esc(d.model)} · ${d.rate_hz || 0} Hz · inference ${d.infer_ms != null ? fix1(d.infer_ms) : '–'} ms on the chip` :
     'Classification and rep counting run on the ESP32. This page shows the results and keeps your history on this phone.'}</div></div>
 <span class="pill"><span class="dot ${DEV.ok ? 'on' : ''}"></span></span></div>`;
@@ -540,7 +551,7 @@ function openLive() {
   const el = $('#live');
   el.innerHTML = `<div class="page"><div class="lhead"><button class="iconbtn" data-a="close-live" aria-label="Minimise">${ICON.down}</button>
 <div class="grow"><b>Live workout</b><span class="cap" id="l-setno">Set 1</span></div><span class="clock num" id="l-clock">0:00</span><span class="dot" id="l-dot"></span></div>
-<div id="l-demo"></div><div class="warnbox hidden" id="l-warn">Waiting for the ESP32 – keep this phone on the ExerciseAI Wi-Fi.</div>
+<div id="l-demo"></div><div class="warnbox hidden" id="l-warn">Waiting for the ESP32…</div>
 <div class="card arm">${armSVG()}<div class="armcap"><span>Arm motion · side view</span><span class="num" id="l-ang">0°</span></div></div>
 <div class="bigcount rounded num" id="l-count">0</div><div class="cap" style="text-align:center" id="l-unit">reps</div>
 <div class="status dim" id="l-status">Start your set</div>
@@ -555,6 +566,7 @@ function updateLive() {
   const d = DEV.d, wk = d && d.wk, inSet = !!(wk && wk.st === 'set');
   $('#l-dot').className = 'dot' + (DEV.ok ? ' on' : '');
   $('#l-warn').classList.toggle('hidden', DEV.ok);
+  $('#l-warn').textContent = DEV.ble ? 'Bluetooth lost – reconnecting. Keep the sensor close.' : HAS_BT && HOSTED ? 'Not connected – close this screen and tap Connect sensor.' : 'Waiting for the ESP32 – keep this phone on the ExerciseAI Wi-Fi.';
   $('#l-demo').innerHTML = DEV.demo ? `<div class="demo"><span>Demo sensor – not connected to the ESP32.</span></div>` : '';
   const done = DB.active ? DB.active.sets.length : 0;
   $('#l-setno').textContent = 'Set ' + (done + 1);
@@ -638,12 +650,13 @@ async function getJSON(url) {
   try { const r = await fetch(url, {cache: 'no-store', signal: c.signal}); if (!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(t); }
 }
-async function cmd(op) { try { if (DEV.demo) DEV.demo.cmd(op); else await getJSON('/cmd?op=' + op); } catch (e) {} poll(true); }
+async function cmd(op) { try { if (DEV.demo) DEV.demo.cmd(op); else if (DEV.ble) await DEV.ble.cmd(op); else await getJSON('/cmd?op=' + op); } catch (e) {} poll(true); }
 function addSet(raw, d) {
   const classes = d.classes || [], probs = raw.probs || [];
   const cands = classes.map((c, i) => [c, probs[i] || 0]).filter(c => c[0] !== (d.other || 'other')).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const now = Date.now(), ex = S.lock || raw.label;
-  const s = {id: uid(), exercise: ex, detected: raw.label, conf: probs.length ? Math.max(...probs) : 0, cands, reps: raw.reps.length, detectedReps: raw.reps.length,
+  const count = raw.n != null ? raw.n : raw.reps.length;   // the ESP32's count (rep details can be missing if the link connected mid-set)
+  const s = {id: uid(), exercise: ex, detected: raw.label, conf: probs.length ? Math.max(...probs) : 0, cands, reps: count, detectedReps: count,
     weight: lastWeight(ex), unit: DB.settings.unit, data: raw.reps, start: now - (raw.dur || 0) * 1000, end: now};
   if (!DB.active) DB.active = {id: uid(), start: s.start, sets: []};
   DB.active.sets.push(s); DB.active.last = now; save();
@@ -666,7 +679,7 @@ async function onData(d) {
   if (wk.st === 'set') DEV.restBase = null;
   DEV.prevSt = wk.st;
   if (wk.sets_n > DB.seen) {
-    const list = DEV.demo ? DEV.demo.setsAfter(DB.seen) : await getJSON('/sets?after=' + DB.seen);
+    const list = DEV.demo ? DEV.demo.setsAfter(DB.seen) : DEV.ble ? DEV.ble.setsAfter(DB.seen) : await getJSON('/sets?after=' + DB.seen);
     for (const raw of list.sort((a, b) => a.id - b.id)) { if (raw.id > DB.seen) { addSet(raw, d); DB.seen = raw.id; } }
     save();
   }
@@ -675,7 +688,7 @@ let pollTimer = null;
 async function poll(now) {
   clearTimeout(pollTimer);
   try {
-    const d = DEV.demo ? DEV.demo.data() : HOSTED ? null : await getJSON('/data');
+    const d = DEV.demo ? DEV.demo.data() : DEV.ble ? (DEV.ble.connected ? DEV.ble.data() : null) : HOSTED ? null : await getJSON('/data');
     if (!d) throw new Error('no sensor');
     const was = DEV.ok; DEV.ok = true; DEV.fails = 0;
     await onData(d);
@@ -688,6 +701,79 @@ async function poll(now) {
 }
 function refreshTop() { const t = $('#today-top'); if (t && route().v === 'today') { const h = todayTop(); if (t.dataset.v !== h) { t.innerHTML = h; t.dataset.v = h; } } }
 function refreshChrome() { if (!S.sheet) render(); }
+
+/* ------------------------------------------------------------------ Bluetooth link to the ESP32 (Web Bluetooth)
+   Decodes the packets sent by esp32/blelink.py. Needs a secure (https) page and a browser with
+   Web Bluetooth: Chrome on Android / Windows / macOS / ChromeOS, or the Bluefy app on iPhone. */
+const BLE_SVC = '8f1d0001-5a3b-4c2a-9e6f-2b7c1a0e5d10', BLE_EVT = '8f1d0002-5a3b-4c2a-9e6f-2b7c1a0e5d10',
+  BLE_INFO = '8f1d0003-5a3b-4c2a-9e6f-2b7c1a0e5d10', BLE_CMD = '8f1d0004-5a3b-4c2a-9e6f-2b7c1a0e5d10';
+const HAS_BT = !!(window.isSecureContext && navigator.bluetooth);
+class BleSensor {
+  constructor(dev) {
+    this.dev = dev; this.info = null; this.cmdChar = null; this.connected = false; this.stopped = false;
+    this.live = null; this.reps = []; this.sets = []; this.angs = []; this.stats = {}; this.restAt = null;
+    this.onPkt = e => this.packet(e.target.value);
+    dev.addEventListener('gattserverdisconnected', () => { this.connected = false; poll(true); setTimeout(() => this.reconnect(), 1500); });
+  }
+  static async pick() {
+    const dev = await navigator.bluetooth.requestDevice({filters: [{namePrefix: 'ExerciseAI'}], optionalServices: [BLE_SVC]});
+    const s = new BleSensor(dev); await s.open(); return s;
+  }
+  async open() {
+    const srv = await (await this.dev.gatt.connect()).getPrimaryService(BLE_SVC);
+    this.info = JSON.parse(new TextDecoder().decode(await (await srv.getCharacteristic(BLE_INFO)).readValue()));
+    this.cmdChar = await srv.getCharacteristic(BLE_CMD);
+    const ev = await srv.getCharacteristic(BLE_EVT);
+    ev.removeEventListener('characteristicvaluechanged', this.onPkt);
+    ev.addEventListener('characteristicvaluechanged', this.onPkt);
+    await ev.startNotifications();
+    this.connected = true;
+  }
+  reconnect() { if (!this.stopped && !this.connected) this.open().catch(() => setTimeout(() => this.reconnect(), 3000)); }
+  close() { this.stopped = true; try { this.dev.gatt.disconnect(); } catch (e) {} }
+  cmd(op) { return this.cmdChar && this.cmdChar.writeValue(new Uint8Array([op === 'end_set' ? 69 : 68])); }
+  packet(v) {
+    const t = v.getUint8(0), u16 = o => v.getUint16(o, true), cls = (this.info && this.info.classes) || [];
+    if (t === 76) {                                         // 'L' live state
+      const c = [];
+      for (let k = 0; k < 3; k++) { const i = v.getUint8(5 + 2 * k); if (i !== 255 && cls[i]) c.push([cls[i], v.getUint8(6 + 2 * k) / 100]); }
+      this.live = {st: v.getUint8(1) ? 'set' : 'idle', n: v.getUint8(2), ang: v.getUint8(3), w: v.getUint8(4) * 4, cands: c,
+        set_s: u16(11) / 10, label: cls[v.getUint8(13)] || null, conf: v.getUint8(14) / 100};
+      this.angs.push(this.live.ang); if (this.angs.length > 25) this.angs.shift();
+    } else if (t === 82) {                                  // 'R' new rep
+      this.reps.push({i: v.getUint8(1), dur: u16(2) / 1000, up: u16(4) / 1000, down: u16(6) / 1000, rom: u16(8) / 10, pk: u16(10), ms: u16(12) / 10});
+    } else if (t === 70) {                                  // 'F' final timing of a rep
+      const r = this.reps.find(x => x.i === v.getUint8(1)); if (r) { r.dur = u16(2) / 1000; r.down = u16(4) / 1000; }
+    } else if (t === 68) {                                  // 'D' first rep was half a swing
+      this.reps = this.reps.filter(x => x.i !== v.getUint8(1));
+    } else if (t === 69) {                                  // 'E' finished set
+      const probs = []; for (let o = 7; o < v.byteLength; o++) probs.push(v.getUint8(o) / 100);
+      this.sets.push({id: u16(1), label: cls[v.getUint8(3)] || null, n: v.getUint8(4), probs, dur: u16(5) / 10, reps: this.reps.slice()});
+      this.reps = []; this.restAt = Date.now();
+    } else if (t === 88) { this.reps = []; this.restAt = Date.now(); }   // 'X' set not kept
+    else if (t === 83) this.stats = {feat_ms: u16(1) / 100, infer_ms: u16(3) / 100, free_ram: u16(5) * 1024, rate_hz: u16(7) / 10};
+  }
+  setsAfter(n) { return this.sets.filter(x => x.id > n); }
+  data() {                                                  // same shape as the ESP32's /data
+    const i = this.info || {}, L = this.live || {st: 'idle', n: 0, ang: 0, w: 0, cands: []};
+    const wk = {st: L.st, n: L.n, ang: L.ang, angs: this.angs.slice(), w: L.w, sets_n: this.sets.length ? this.sets[this.sets.length - 1].id : 0};
+    if (L.st === 'set') Object.assign(wk, {set_s: L.set_s, reps: this.reps.slice(-20), cands: L.cands});
+    else if (this.restAt) wk.rest_s = (Date.now() - this.restAt) / 1000;
+    return Object.assign({boot: i.boot, model: i.model, test_acc: i.test_acc, classes: i.classes, other: i.other,
+      rest_end_s: i.rest_end_s, label: L.label, conf: L.conf, link: 'Bluetooth', wk}, this.stats);
+  }
+}
+async function connectBle() {
+  try {
+    if (DEV.ble) DEV.ble.close();
+    DEV.demo = null; DEV.ble = null; DEV.ok = false;
+    DEV.ble = await BleSensor.pick();
+    poll(true); render();
+  } catch (e) {
+    if (e && e.name !== 'NotFoundError') openSheet(`<div class="shead"><h3>Couldn’t connect</h3><button class="link" data-a="sheet-close">Close</button></div>
+<p class="cap" style="font-size:15px">${esc(e.message || e)}</p><p class="cap" style="font-size:15px">Check that the ESP32 is on and running main.py, Bluetooth is on, and you are close to it.</p>`);
+  }
+}
 
 /* ------------------------------------------------------------------ demo: a pretend ESP32 (no hardware) */
 class DemoDevice {
@@ -791,7 +877,9 @@ document.addEventListener('click', e => {
     'toggle-voice'() { DB.settings.voice = !DB.settings.voice; save(); render(); },
     'toggle-vibe'() { DB.settings.vibrate = !DB.settings.vibrate; save(); render(); },
     unit() { DB.settings.unit = ds.u; save(); render(); },
-    'toggle-demo'() { DEV.demo = DEV.demo ? null : new DemoDevice(); DEV.ok = false; DEV.d = null; poll(true); render(); },
+    'toggle-demo'() { if (DEV.ble) { DEV.ble.close(); DEV.ble = null; } DEV.demo = DEV.demo ? null : new DemoDevice(); DEV.ok = false; DEV.d = null; poll(true); render(); },
+    'ble-connect'() { connectBle(); },
+    'ble-disconnect'() { if (DEV.ble) DEV.ble.close(); DEV.ble = null; DEV.ok = false; DEV.d = null; render(); },
   };
   if (A[a]) { e.preventDefault(); A[a](); }
 });
